@@ -2,31 +2,39 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#142526">
-  <meta name="description" content="宝可梦同人像素肉鸽：穿越常青森林、蔚蓝海岸与石英峰顶，捕捉伙伴，选择路线，探索每次不同的远征。">
-  <title>宝可梦 · 雾境之旅 — MISTBOUND</title>
-  <link rel="icon" type="image/png" href="rogue/assets/pokemon/front/25.png">
-  <link rel="stylesheet" href="rogue/style.css?v=30">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#15392c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="宝可梦搜打撤与营地经营。准备伙伴与补给，探索林地，搜索物资、捕捉精灵并安全撤离，建设属于你的营地。">
+  <title>宝可梦 · 雾境之旅</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="rogue/assets/interface/app-192.png">
+  <link rel="icon" type="image/png" href="rogue/assets/interface/app-192.png">
+  <link rel="stylesheet" href="rogue/style.css?v=36">
+  <link rel="stylesheet" href="rogue/extraction.css?v=36">
 </head>
-<body>
-  <div id="app"><div class="loading-state">正在打开旅行手册…</div></div>
+<body class="extraction-game">
+  <div id="app"><div class="loading-state">正在走进常青营地…</div></div>
   <div id="overlays"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <noscript>需要在浏览器中启用 JavaScript 才能游玩。</noscript>
+  <noscript>请启用 JavaScript 后进入游戏。</noscript>
   <script>
     window.__mistboundErrors = [];
     window.addEventListener('error', function (event) {
-      if (event.message) window.__mistboundErrors.push(event.message);
-      if (!window.Mistbound && event.message) document.querySelector('.loading-state').textContent = '游戏未能启动：' + event.message + '。请刷新，或确认项目文件完整。';
+      if (event.message) window.__mistboundErrors.push(event.error && event.error.stack || event.message);
+      var loading = document.querySelector('.loading-state');
+      if (!window.ExpeditionGame && loading && event.message) loading.textContent = '营地未能载入：' + event.message;
     });
     window.addEventListener('unhandledrejection', function (event) { window.__mistboundErrors.push(String(event.reason)); });
   </script>
-  <script src="rogue/data.js?v=30"></script>
-  <script src="rogue/combat.js?v=30"></script>
-  <script src="rogue/run.js?v=30"></script>
-  <script src="rogue/audio.js?v=30"></script>
-  <script src="rogue/effects.js?v=30"></script>
-  <script src="rogue/app.js?v=30"></script>
+  <script src="rogue/data.js?v=36"></script>
+  <script src="rogue/combat.js?v=36"></script>
+  <script src="rogue/extraction.js?v=36"></script>
+  <script src="rogue/management.js?v=36"></script>
+  <script src="rogue/audio.js?v=36"></script>
+  <script src="rogue/effects.js?v=36"></script>
+  <script src="rogue/world-hd.js?v=36"></script>
+  <script src="rogue/extraction-app.js?v=36"></script>
 </body>
 </html>

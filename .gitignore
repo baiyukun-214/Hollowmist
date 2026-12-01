@@ -10,6 +10,3 @@ Thumbs.db
 # 依赖与日志
 node_modules/
 *.log
-
-# 本地自定义皮肤映射（示例文件 index.example.json 会保留）
-skins/index.json
