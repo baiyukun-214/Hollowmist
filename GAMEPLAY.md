@@ -46,7 +46,7 @@
 ## 2. 文件地图与加载顺序
 
 ```
-monster-era/
+Hollowmist/
 ├─ extraction.html          主线入口
 ├─ index.html               三幕路线入口
 ├─ classic.html             经典版入口
