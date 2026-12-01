@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#142526">
+  <meta name="description" content="宝可梦同人像素肉鸽：穿越常青森林、蔚蓝海岸与石英峰顶，捕捉伙伴，选择路线，探索每次不同的远征。">
+  <title>宝可梦 · 雾境之旅 — MISTBOUND</title>
+  <link rel="icon" type="image/png" href="rogue/assets/pokemon/front/25.png">
+  <link rel="stylesheet" href="rogue/style.css?v=30">
+</head>
+<body>
+  <div id="app"><div class="loading-state">正在打开旅行手册…</div></div>
+  <div id="overlays"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <noscript>需要在浏览器中启用 JavaScript 才能游玩。</noscript>
+  <script>
+    window.__mistboundErrors = [];
+    window.addEventListener('error', function (event) {
+      if (event.message) window.__mistboundErrors.push(event.message);
+      if (!window.Mistbound && event.message) document.querySelector('.loading-state').textContent = '游戏未能启动：' + event.message + '。请刷新，或确认项目文件完整。';
+    });
+    window.addEventListener('unhandledrejection', function (event) { window.__mistboundErrors.push(String(event.reason)); });
+  </script>
+  <script src="rogue/data.js?v=30"></script>
+  <script src="rogue/combat.js?v=30"></script>
+  <script src="rogue/run.js?v=30"></script>
+  <script src="rogue/audio.js?v=30"></script>
+  <script src="rogue/effects.js?v=30"></script>
+  <script src="rogue/app.js?v=30"></script>
+</body>
+</html>

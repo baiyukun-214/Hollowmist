@@ -1,0 +1,22 @@
+html,body{margin:0;padding:0;background:#111;height:100%;overflow:hidden;
+  -webkit-user-select:none;user-select:none;touch-action:none}
+#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+canvas{image-rendering:pixelated;image-rendering:crisp-edges;background:#000;
+  position:fixed;inset:0;width:100vw;height:100vh}
+#touch{position:fixed;inset:0;pointer-events:none;display:none}
+body.touchmode #touch{display:block}
+#dpad{position:absolute;left:12px;bottom:16px;width:132px;height:132px;
+  display:grid;grid-template-areas:". u ." "l . r" ". d .";
+  grid-template-columns:44px 44px 44px;grid-template-rows:44px 44px 44px;gap:0}
+.dbtn{background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.35);
+  border-radius:8px;color:#fff;font-size:18px;display:flex;align-items:center;
+  justify-content:center;pointer-events:auto}
+.dbtn:active{background:rgba(255,255,255,.4)}
+#abtns{position:absolute;right:14px;bottom:22px;display:flex;gap:12px;align-items:flex-end}
+.abtn{background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.35);
+  border-radius:50%;color:#fff;font-size:15px;display:flex;align-items:center;
+  justify-content:center;pointer-events:auto}
+.abtn:active{background:rgba(255,255,255,.4)}
+#abtns .abtn{width:52px;height:52px}
+#startbtn{width:60px!important;height:32px!important;border-radius:10px!important;
+  margin-bottom:34px;font-size:13px!important}
