@@ -17,6 +17,20 @@
   const MATERIALS = ['scrap', 'crystal', 'herb'];
   const PHASES = ['field', 'battle', 'capture', 'extracted', 'lost'];
   const POINT_TYPES = ['cache', 'supply', 'research', 'nest', 'elite', 'exit'];
+  const RELICS = Object.freeze({
+    'charcoal': {id: 'charcoal', name: '木炭', description: '火属性招式伤害提升 20%。', rarity: '常见'},
+    'mystic-water': {id: 'mystic-water', name: '神秘水滴', description: '水属性招式伤害提升 20%。', rarity: '常见'},
+    'miracle-seed': {id: 'miracle-seed', name: '奇迹种子', description: '草属性招式伤害提升 20%。', rarity: '常见'},
+    'magnet': {id: 'magnet', name: '磁铁', description: '电属性招式伤害提升 20%。', rarity: '常见'},
+    'silk-scarf': {id: 'silk-scarf', name: '丝绸围巾', description: '一般属性招式伤害提升 20%。', rarity: '常见'},
+    'scope-lens': {id: 'scope-lens', name: '焦点镜', description: '招式击中要害的概率大幅提升。', rarity: '稀有'},
+    'shell-bell': {id: 'shell-bell', name: '贝壳之铃', description: '造成直接伤害时回复 1/8 体力。', rarity: '稀有'},
+    'leftovers': {id: 'leftovers', name: '吃剩的东西', description: '每回合结束时回复 1/16 体力。', rarity: '传说'},
+    'focus-band': {id: 'focus-band', name: '气势头带', description: '每场战斗一次以 1 点体力撑住致命伤。', rarity: '传说'},
+    'quick-claw': {id: 'quick-claw', name: '先制之爪', description: '每回合 20% 概率在同优先度中抢先出手。', rarity: '稀有'},
+    'lucky-egg': {id: 'lucky-egg', name: '幸运蛋', description: '携带出征时，战斗获胜全队额外 +1 级。', rarity: '传说'}
+  });
+  const TREASURES = ['金色珠', '古代铜像', '秘境琥珀', '彗星碎片', '古老护符'];
   const C = () => root.RogueCombat;
   const D = () => root.ROGUE_DATA;
   const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -53,10 +67,11 @@
     integer(now, 0, Number.MAX_SAFE_INTEGER, '营地时间');
     const bag = blankBag(); Object.assign(bag, {potion: 8, superpotion: 2, revive: 2, fullheal: 2, ether: 2, ball: 12, greatball: 3, ultraball: 1});
     return {version: VERSION, starterChosen: false, money: 1000, roster: [], storage: [], bag,
-      seen: [], caught: [], upgrades: {cargo: 0, infirmary: 0}, materials: {scrap: 8, crystal: 2, herb: 6},
+      seen: [], caught: [], relics: [], upgrades: {cargo: 0, infirmary: 0}, materials: {scrap: 8, crystal: 2, herb: 6},
       buildings: {clinic: 1, storage: 1, garden: 1, workshop: 0, training: 0}, jobs: [], workers: {},
       production: {garden: now}, productionAccrued: {garden: 0}, productionRates: {garden: 2}, managementJobCounter: 0, campPosition: {x: 12, y: 18},
       activeExpeditionId: null, deployedUids: [], activeOriginUids: [],
+      story: {chapter: 0, claimed: [], seenEvents: [], maxDepthReached: 0, elitesDefeated: 0},
       stats: {deployments: 0, extractions: 0, failures: 0, battles: 0, captures: 0, lootValue: 0, steps: 0}};
   }
   function chooseStarter(profile, id) {
@@ -73,16 +88,21 @@
   }
   function makeLoot(expedition, type, depth) {
     const loot = {money: 0, materials: blankMaterials(), items: {}};
+    const relicPool = Object.keys(RELICS);
     if (type === 'supply') {
       loot.items[pick(expedition, ['potion', 'ball', 'superpotion', 'ether'])] = depth < 15 ? 2 : 3;
       loot.materials.herb = 1; loot.money = 20 + depth * 2;
     } else if (type === 'research') {
       loot.money = 50 + depth * 3; loot.materials.scrap = 1; loot.materials.crystal = depth > 18 ? 2 : 1;
+      if (random(expedition)() < .38) loot.relic = pick(expedition, relicPool);
+      if (depth >= 16 && random(expedition)() < .32) { loot.treasure = pick(expedition, TREASURES); loot.money += 110 + depth * 5; }
     } else {
       loot.money = 45 + depth * 4 + Math.floor(random(expedition)() * 40);
       loot.materials.scrap = 1 + Math.floor(random(expedition)() * 2);
       if (depth > 20 && random(expedition)() < .5) loot.materials.crystal = 1;
       else loot.materials.herb = 1;
+      if (depth >= 12 && random(expedition)() < .22) loot.relic = pick(expedition, relicPool);
+      if (depth >= 14 && random(expedition)() < .25) { loot.treasure = pick(expedition, TREASURES); loot.money += 90 + depth * 4; }
     }
     return loot;
   }
@@ -129,15 +149,20 @@
     let total = 0;
     for (const [id, count] of Object.entries(chosen)) { assert(own(C().ITEMS, id), '存在未知携行道具。'); integer(count, 0, 9999, '携行数量'); assert(profile.bag[id] >= count, '营地库存不足。'); total += count; }
     assert(total <= capacity(profile), `携行物资最多${capacity(profile)}件。`);
+    const ownedRelics = Array.isArray(profile.relics) ? profile.relics : [];
+    const chosenRelics = options.relics === undefined ? [] : options.relics;
+    assert(Array.isArray(chosenRelics) && chosenRelics.length <= 2 && new Set(chosenRelics).size === chosenRelics.length, '每次最多佩戴2件不同的遗物护符。');
+    assert(chosenRelics.every(id => own(RELICS, id) && ownedRelics.includes(id)), '所选遗物护符不在营地收藏中。');
     const expedition = {version: VERSION, id: `field-${profile.stats.deployments + 1}-${hash(options.seed).toString(36)}`, seed: options.seed,
       rngState: hash(options.seed), map: null, position: {x: 12, y: 33}, points: [], explored: [],
-      party: members.map(clone), originUids: uids.slice(), bag: {...blankBag(), ...chosen},
-      pendingLoot: {money: 0, materials: blankMaterials(), items: {}}, cargo: [], lootUnits: 0, cargoUsed: 0,
+      party: members.map(clone), originUids: uids.slice(), bag: {...blankBag(), ...chosen}, relics: chosenRelics.slice(),
+      pendingLoot: {money: 0, materials: blankMaterials(), items: {}, relics: []}, cargo: [], lootUnits: 0, cargoUsed: 0,
       capacity: capacity(profile), phase: 'field', threat: 0, steps: 0, maxDepth: 1,
       battle: null, pendingCapture: null, encounterDone: [], encounterCount: 0, lastEncounterStep: -10,
       encounterPointId: null, settled: false, result: null, stats: {battles: 0, captures: 0}};
     makeField(expedition); reveal(expedition);
     for (const [id, count] of Object.entries(chosen)) profile.bag[id] -= count;
+    if (Array.isArray(profile.relics)) profile.relics = profile.relics.filter(id => !chosenRelics.includes(id));
     profile.activeExpeditionId = expedition.id; profile.deployedUids = uids.slice(); profile.activeOriginUids = uids.slice(); profile.stats.deployments++;
     return expedition;
   }
@@ -167,20 +192,21 @@
   }
   function beginEncounter(profile, expedition, point) {
     const elite = point && point.type === 'elite';
+    const highThreat = expedition.threat >= 70;
     const average = expedition.party.reduce((sum, m) => sum + m.level, 0) / expedition.party.length;
-    const level = clamp(Math.floor(average - 2 + expedition.maxDepth / 5 + expedition.threat / 25 + (elite ? 3 : 0)), 3, 100);
+    const level = clamp(Math.floor(average - 2 + expedition.maxDepth / 5 + expedition.threat / 25 + (elite ? 3 : 0) + (highThreat ? 2 : 0)), 3, 100);
     expedition.encounterCount++; expedition.lastEncounterStep = expedition.steps;
-    const ids = elite ? [23, 109] : [encounterSpecies(expedition, level, point && point.type === 'nest')];
+    const ids = elite ? [23, 109] : [encounterSpecies(expedition, level, (point && point.type === 'nest') || highThreat)];
     const enemies = ids.map((id, i) => {
       const mon = C().createMon(id, Math.min(100, level + i), random(expedition));
       mon.uid = `${expedition.id}:enc-${expedition.encounterCount}-${i}:${mon.uid}`; registerSeen(profile, id); return mon;
     });
     expedition.encounterPointId = point ? point.id : null;
-    expedition.battle = C().start(expedition.party, enemies, {kind: elite ? 'trainer' : 'wild', bag: expedition.bag, relics: [], trainer: elite ? '火箭队巡逻队' : null, catchable: !elite});
+    expedition.battle = C().start(expedition.party, enemies, {kind: elite ? 'trainer' : 'wild', bag: expedition.bag, relics: (expedition.relics || []).slice(), trainer: elite ? '火箭队巡逻队' : null, catchable: !elite});
     expedition.phase = 'battle';
-    return [event('battle', elite ? '火箭队拦住了去路！' : `野生的${D().species[enemies[0].id].name}出现了！`, {kind: expedition.battle.kind})];
+    return [event('battle', elite ? '火箭队拦住了去路！' : `${highThreat ? '【高危追击】' : ''}野生的${D().species[enemies[0].id].name}出现了！`, {kind: expedition.battle.kind, highThreat})];
   }
-  function move(profile, expedition, dx, dy) {
+  function move(profile, expedition, dx, dy, options = {}) {
     fieldOnly(profile, expedition);
     assert(Number.isInteger(dx) && Number.isInteger(dy) && Math.abs(dx) + Math.abs(dy) === 1, '每次只能向相邻方向移动一格。');
     const next = {x: expedition.position.x + dx, y: expedition.position.y + dy}, map = expedition.map;
@@ -188,7 +214,7 @@
     const from = {...expedition.position}; expedition.position = next; expedition.steps++; expedition.threat = Math.min(100, expedition.threat + 1); reveal(expedition);
     const events = [event('move', '', {from, to: {...next}})];
     const atExit = expedition.points.some(p => p.type === 'exit' && distance(p, next) === 0);
-    if (!atExit && expedition.maxDepth >= 5 && expedition.steps - expedition.lastEncounterStep >= 5 && random(expedition)() < .025 + expedition.threat * .0006) events.push(...beginEncounter(profile, expedition));
+    if (!(options && options.noEncounter) && !atExit && expedition.maxDepth >= 5 && expedition.steps - expedition.lastEncounterStep >= 5 && random(expedition)() < .025 + expedition.threat * .0006) events.push(...beginEncounter(profile, expedition));
     return events;
   }
   function nearbyPoint(expedition, pointId) {
@@ -199,6 +225,10 @@
     expedition.pendingLoot.money += loot.money;
     for (const id of MATERIALS) expedition.pendingLoot.materials[id] += loot.materials[id] || 0;
     for (const [id, count] of Object.entries(loot.items)) expedition.pendingLoot.items[id] = (expedition.pendingLoot.items[id] || 0) + count;
+    if (loot.relic && own(RELICS, loot.relic)) {
+      if (!Array.isArray(expedition.pendingLoot.relics)) expedition.pendingLoot.relics = [];
+      expedition.pendingLoot.relics.push(loot.relic);
+    }
     expedition.lootUnits++; updateCargo(expedition);
   }
   function search(profile, expedition, pointId) {
@@ -207,7 +237,14 @@
     assert(!point.loot || cargoUsed(expedition) < expedition.capacity, '战利品空间已满，请先撤离入库。');
     point.searched = true; point.discovered = true; expedition.steps++; expedition.threat = Math.min(100, expedition.threat + 4);
     const events = [];
-    if (point.loot) { addLoot(expedition, point.loot); events.push(event('loot', `搜到了${point.label}中的物资，撤离后才能入库。`, {pointId: point.id, loot: clone(point.loot), cargoUsed: expedition.cargoUsed})); }
+    if (point.loot) {
+      addLoot(expedition, point.loot);
+      const extras = [];
+      if (point.loot.treasure) extras.push(`秘宝【${point.loot.treasure}】`);
+      if (point.loot.relic && RELICS[point.loot.relic]) extras.push(`护符【${RELICS[point.loot.relic].name}】`);
+      const text = extras.length ? `在${point.label}发现了${extras.join('与')}！撤离后入库。` : `搜到了${point.label}中的物资，撤离后才能入库。`;
+      events.push(event('loot', text, {pointId: point.id, loot: clone(point.loot), cargoUsed: expedition.cargoUsed}));
+    }
     if (point.type === 'nest' || point.type === 'elite') events.push(...beginEncounter(profile, expedition, point));
     else if (expedition.maxDepth >= 8 && random(expedition)() < .1 + expedition.threat * .001) events.push(...beginEncounter(profile, expedition, point));
     else point.encounterDone = true;
@@ -236,19 +273,30 @@
       list[index] = mon; registerCaught(profile, mon.id);
     }
     for (const [id, count] of Object.entries(expedition.bag)) profile.bag[id] += count;
+    const foundRelics = Array.isArray(expedition.pendingLoot.relics) ? expedition.pendingLoot.relics : [];
+    const carriedRelics = Array.isArray(expedition.relics) ? expedition.relics : [];
     const result = {success, money: success ? expedition.pendingLoot.money : 0, materials: success ? clone(expedition.pendingLoot.materials) : blankMaterials(),
-      items: success ? clone(expedition.pendingLoot.items) : {}, captures: success ? expedition.cargo.length : 0, steps: expedition.steps};
+      items: success ? clone(expedition.pendingLoot.items) : {}, relics: success ? foundRelics.slice() : [], captures: success ? expedition.cargo.length : 0, steps: expedition.steps};
     if (success) {
-      profile.money += expedition.pendingLoot.money;
+      if (!Array.isArray(profile.relics)) profile.relics = [];
+      for (const id of carriedRelics) if (!profile.relics.includes(id)) profile.relics.push(id);
+      for (const id of foundRelics) {
+        if (!profile.relics.includes(id)) profile.relics.push(id);
+        else result.money += 250;
+      }
+      profile.money += result.money;
       for (const id of MATERIALS) profile.materials[id] += expedition.pendingLoot.materials[id];
       for (const [id, count] of Object.entries(expedition.pendingLoot.items)) profile.bag[id] += count;
       for (const caught of expedition.cargo) { const mon = clone(caught); C().heal(mon, 1); mon.wounded = false; profile.storage.push(mon); registerCaught(profile, mon.id); }
-      profile.stats.extractions++; profile.stats.captures += expedition.cargo.length; profile.stats.lootValue += expedition.pendingLoot.money;
+      profile.stats.extractions++; profile.stats.captures += expedition.cargo.length; profile.stats.lootValue += result.money;
     } else profile.stats.failures++;
     profile.stats.battles += expedition.stats.battles; profile.stats.steps += expedition.steps;
+    if (!profile.story || typeof profile.story !== 'object') profile.story = {chapter: 0, claimed: [], seenEvents: [], maxDepthReached: 0, elitesDefeated: 0};
+    profile.story.maxDepthReached = Math.max(profile.story.maxDepthReached || 0, expedition.maxDepth || 0);
     profile.activeExpeditionId = null; profile.deployedUids = []; profile.activeOriginUids = []; expedition.settled = true;
     expedition.phase = success ? 'extracted' : 'lost'; expedition.battle = null; expedition.pendingCapture = null; expedition.result = result;
-    expedition.pendingLoot = {money: 0, materials: blankMaterials(), items: {}};
+    expedition.relics = [];
+    expedition.pendingLoot = {money: 0, materials: blankMaterials(), items: {}, relics: []};
     expedition.cargo = []; expedition.lootUnits = 0; updateCargo(expedition);
     return [event(success ? 'extract' : 'return', success ? `撤离成功！${result.money}资金与${result.captures}只新伙伴已入库。` : '救援队带回了出战伙伴。未入库战利品全部遗失，伙伴以20%体力返回营地。', {result: clone(result)})];
   }
@@ -263,6 +311,101 @@
   function returnToBase(profile, expedition) {
     if (expedition && expedition.settled) return [];
     fieldOnly(profile, expedition, ['field', 'battle', 'capture']); return settle(profile, expedition, false);
+  }
+  function bankRealtimeCapture(profile, expedition, speciesId, level) {
+    fieldOnly(profile, expedition);
+    assert(own(D().species, speciesId), '未知宝可梦品种。');
+    const lv = clamp(Math.round(Number(level) || 3), 1, 100);
+    const mon = C().createMon(speciesId, lv, random(expedition));
+    profile.stats.captures++;
+    expedition.stats.captures++;
+    mon.uid = `${expedition.id}:rt-${expedition.stats.captures}:${mon.uid}`;
+    C().heal(mon, 1);
+    mon.wounded = false;
+    profile.storage.push(mon);
+    const isNew = !profile.caught.includes(speciesId);
+    registerCaught(profile, speciesId);
+    return {mon: clone(mon), isNew};
+  }
+  function bankRealtimeReward(profile, expedition, reward = {}) {
+    fieldOnly(profile, expedition);
+    const events = [];
+    if (Number.isInteger(reward.money) && reward.money > 0) {
+      profile.money += reward.money;
+      profile.stats.lootValue += reward.money;
+      events.push(event('loot', `拾取 ¥${reward.money}`, {money: reward.money}));
+    }
+    if (reward.materials && typeof reward.materials === 'object') {
+      for (const id of MATERIALS) {
+        const amt = reward.materials[id];
+        if (Number.isInteger(amt) && amt > 0) profile.materials[id] += amt;
+      }
+    }
+    if (Number.isInteger(reward.kills) && reward.kills > 0) {
+      profile.stats.battles += reward.kills;
+      expedition.stats.battles += reward.kills;
+    }
+    if (reward.eliteKill) {
+      if (!profile.story || typeof profile.story !== 'object') profile.story = {chapter: 0, claimed: [], seenEvents: [], maxDepthReached: 0, elitesDefeated: 0};
+      profile.story.elitesDefeated = (profile.story.elitesDefeated || 0) + 1;
+    }
+    if (Number.isInteger(reward.levelUps) && reward.levelUps > 0) {
+      const bonus = (expedition.relics || []).includes('lucky-egg') ? 1 : 0;
+      const gain = reward.levelUps + bonus;
+      for (const mon of expedition.party) {
+        const upEvents = C().levelUp(mon, gain, random(expedition));
+        registerCaught(profile, mon.id);
+        events.push(...upEvents);
+      }
+    }
+    return events;
+  }
+  function safeReturnToBase(profile, expedition, voluntary = true) {
+    if (expedition && expedition.settled) return [];
+    fieldOnly(profile, expedition, ['field', 'battle', 'capture']);
+    assert(profile.activeExpeditionId === expedition.id, '行动记录与营地不一致。');
+    const all = allMons(profile);
+    assert(expedition.originUids.length === expedition.party.length && expedition.party.every((m, i) => m.uid === expedition.originUids[i] && all.some(p => p.uid === m.uid)), '出战伙伴记录不一致。');
+    const committed = expedition.party.map(mon => {
+      const result = clone(mon);
+      C().heal(result, 1);
+      result.wounded = false;
+      return result;
+    });
+    for (const mon of committed) {
+      let list = profile.roster, index = list.findIndex(m => m.uid === mon.uid);
+      if (index < 0) { list = profile.storage; index = list.findIndex(m => m.uid === mon.uid); }
+      list[index] = mon;
+      registerCaught(profile, mon.id);
+    }
+    for (const [id, count] of Object.entries(expedition.bag)) profile.bag[id] += count;
+    const foundRelics = Array.isArray(expedition.pendingLoot.relics) ? expedition.pendingLoot.relics : [];
+    const carriedRelics = Array.isArray(expedition.relics) ? expedition.relics : [];
+    if (!Array.isArray(profile.relics)) profile.relics = [];
+    for (const id of carriedRelics) if (!profile.relics.includes(id)) profile.relics.push(id);
+    let extraMoney = 0;
+    for (const id of foundRelics) {
+      if (!profile.relics.includes(id)) profile.relics.push(id);
+      else extraMoney += 250;
+    }
+    const gainedMoney = expedition.pendingLoot.money + extraMoney;
+    profile.money += gainedMoney;
+    for (const id of MATERIALS) profile.materials[id] += expedition.pendingLoot.materials[id];
+    for (const [id, count] of Object.entries(expedition.pendingLoot.items)) profile.bag[id] += count;
+    for (const caught of expedition.cargo) { const mon = clone(caught); C().heal(mon, 1); mon.wounded = false; profile.storage.push(mon); registerCaught(profile, mon.id); }
+    if (voluntary) profile.stats.extractions++;
+    profile.stats.captures += expedition.cargo.length;
+    profile.stats.lootValue += gainedMoney;
+    profile.stats.steps += expedition.steps;
+    if (!profile.story || typeof profile.story !== 'object') profile.story = {chapter: 0, claimed: [], seenEvents: [], maxDepthReached: 0, elitesDefeated: 0};
+    profile.story.maxDepthReached = Math.max(profile.story.maxDepthReached || 0, expedition.maxDepth || 0);
+    const result = {success: voluntary, money: gainedMoney, materials: clone(expedition.pendingLoot.materials), items: clone(expedition.pendingLoot.items), relics: foundRelics.slice(), captures: expedition.stats.captures, steps: expedition.steps};
+    profile.activeExpeditionId = null; profile.deployedUids = []; profile.activeOriginUids = [];
+    expedition.settled = true; expedition.phase = voluntary ? 'extracted' : 'lost';
+    expedition.battle = null; expedition.pendingCapture = null; expedition.result = result;
+    expedition.relics = []; expedition.pendingLoot = {money: 0, materials: blankMaterials(), items: {}, relics: []};
+    expedition.cargo = []; expedition.lootUnits = 0; updateCargo(expedition);
+    return [event(voluntary ? 'extract' : 'return', voluntary ? '已安全返回营地，所有战利品与新伙伴已入库！' : '伙伴们体力耗尽，已护送回营地休整（宠物与收获全部保留）。', {result: clone(result)})];
   }
   function combatAction(profile, expedition, command) {
     fieldOnly(profile, expedition, ['battle']); assert(expedition.battle, '战斗记录缺失。');
@@ -280,7 +423,23 @@
     const bounty = 20 + battle.enemies.reduce((sum, m) => sum + m.level * 4, 0);
     expedition.pendingLoot.money += bounty;
     events.push(event('loot', `获得${bounty}未入库赏金。`, {money: bounty}));
-    for (const mon of expedition.party) events.push(...C().levelUp(mon, 1, random(expedition)));
+    if (point && point.type === 'elite') {
+      if (!profile.story || typeof profile.story !== 'object') profile.story = {chapter: 0, claimed: [], seenEvents: [], maxDepthReached: 0, elitesDefeated: 0};
+      profile.story.elitesDefeated = (profile.story.elitesDefeated || 0) + 1;
+      const owned = new Set([...(profile.relics || []), ...(expedition.relics || []), ...(expedition.pendingLoot.relics || [])]);
+      const missing = Object.keys(RELICS).filter(id => !owned.has(id));
+      if (missing.length) {
+        const drop = pick(expedition, missing);
+        if (!Array.isArray(expedition.pendingLoot.relics)) expedition.pendingLoot.relics = [];
+        expedition.pendingLoot.relics.push(drop);
+        events.push(event('loot', `缴获了火箭队护符【${RELICS[drop].name}】！`, {relic: drop}));
+      } else {
+        expedition.pendingLoot.money += 260;
+        events.push(event('loot', '缴获火箭队战利品，额外获得 ¥260！', {money: 260}));
+      }
+    }
+    const levelGain = (expedition.relics || []).includes('lucky-egg') ? 2 : 1;
+    for (const mon of expedition.party) events.push(...C().levelUp(mon, levelGain, random(expedition)));
     if (battle.phase === 'caught') {
       expedition.pendingCapture = clone(battle.caught); expedition.phase = 'capture';
       events.push(event('text', '新伙伴尚未送回营地。保留需占用3格战利品空间，成功撤离后才会永久加入。'));
@@ -371,6 +530,7 @@
     assert(profile.starterChosen ? allMons(profile).length > 0 : allMons(profile).length === 0, '初始伙伴记录不一致。');
     checkBag(profile.bag, true); checkMaterials(profile.materials);
     for (const key of ['seen', 'caught']) { assert(Array.isArray(profile[key]) && new Set(profile[key]).size === profile[key].length && profile[key].every(id => own(D().species, id)), '图鉴记录无效。'); }
+    if (profile.relics !== undefined) assert(Array.isArray(profile.relics) && new Set(profile.relics).size === profile.relics.length && profile.relics.every(id => own(RELICS, id)), '营地护符记录无效。');
     assert(profile.caught.every(id => profile.seen.includes(id)), '捕捉图鉴与目击记录不一致。');
     assert(profile.upgrades && profile.buildings, '营地设施记录缺失。');
     for (const id of Object.keys(UPGRADES)) integer(profile.upgrades[id], 0, 2, '设备等级');
@@ -401,6 +561,15 @@
     integer(profile.managementJobCounter, 0, 100000000, '生产任务编号');
     for (const record of [profile.productionAccrued, profile.productionRates]) assert(record && typeof record === 'object' && !Array.isArray(record) && Object.values(record).every(value => Number.isFinite(value) && value >= 0), '生产速率或累积量无效。');
     assert(profile.campPosition && Number.isInteger(profile.campPosition.x) && Number.isInteger(profile.campPosition.y), '营地位置无效。');
+    if (profile.story !== undefined) {
+      const st = profile.story;
+      assert(st && typeof st === 'object' && !Array.isArray(st), '剧情进度无效。');
+      integer(st.chapter, 0, 100, '剧情章节');
+      integer(st.maxDepthReached, 0, 1000, '最大探索深度');
+      integer(st.elitesDefeated, 0, 100000, '击败精英次数');
+      assert(Array.isArray(st.claimed) && st.claimed.length <= 200 && new Set(st.claimed).size === st.claimed.length && st.claimed.every(x => typeof x === 'string'), '已领取章节记录无效。');
+      assert(Array.isArray(st.seenEvents) && st.seenEvents.length <= 200 && new Set(st.seenEvents).size === st.seenEvents.length && st.seenEvents.every(x => typeof x === 'string'), '已查看剧情记录无效。');
+    }
   }
   function checkExpedition(profile, expedition) {
     if (expedition === null) { assert(profile.activeExpeditionId === null && profile.deployedUids.length === 0, '正在出战的记录缺失。'); return; }
@@ -414,10 +583,15 @@
     assert(Array.isArray(expedition.originUids) && expedition.originUids.length === expedition.party.length && expedition.party.every((m, i) => m.uid === expedition.originUids[i] && known.has(m.uid)), '原始出战伙伴身份丢失。');
     if (!expedition.settled) assert(expedition.originUids.every((uid, i) => profile.deployedUids[i] === uid) && profile.deployedUids.length === expedition.originUids.length, '出战名单不一致。');
     checkBag(expedition.bag, true); uniqueMons(expedition.cargo, '救援箱');
+    if (expedition.relics !== undefined) {
+      assert(Array.isArray(expedition.relics) && expedition.relics.length <= 2 && new Set(expedition.relics).size === expedition.relics.length && expedition.relics.every(id => own(RELICS, id)), '随身护符记录无效。');
+      if (!expedition.settled && Array.isArray(profile.relics)) assert(expedition.relics.every(id => !profile.relics.includes(id)), '随身护符状态重复。');
+    }
     if (!expedition.settled) assert(expedition.cargo.every(m => !known.has(m.uid)), '未入库伙伴已存在于营地。');
     integer(expedition.capacity, 12, 20, '背包容量'); integer(expedition.lootUnits, 0, expedition.capacity, '战利品包数');
     assert(expedition.cargoUsed === cargoUsed(expedition) && expedition.cargoUsed <= expedition.capacity, '战利品容量不一致。');
     assert(expedition.pendingLoot && typeof expedition.pendingLoot === 'object', '待入库物资缺失。'); integer(expedition.pendingLoot.money, 0, 100000000, '未入库资金'); checkMaterials(expedition.pendingLoot.materials); checkBag(expedition.pendingLoot.items, false);
+    if (expedition.pendingLoot.relics !== undefined) assert(Array.isArray(expedition.pendingLoot.relics) && expedition.pendingLoot.relics.every(id => own(RELICS, id)), '未入库护符无效。');
     const map = expedition.map; assert(map && map.w === MAP_SIZE.w && map.h === MAP_SIZE.h && Array.isArray(map.tiles) && map.tiles.length === map.h, '野外地图尺寸无效。');
     assert(map.tiles.every(row => typeof row === 'string' && row.length === map.w && Array.from(row).every(c => own(TILE_TYPES, c))), '野外地图地形无效。');
     const pos = expedition.position; assert(pos, '玩家位置缺失。'); integer(pos.x, 0, map.w - 1, '横坐标'); integer(pos.y, 0, map.h - 1, '纵坐标'); assert(TILE_TYPES[map.tiles[pos.y][pos.x]].walkable, '玩家处于不可行走区域。');
@@ -426,7 +600,11 @@
       assert(typeof point.id === 'string' && POINT_TYPES.includes(point.type), '探索地点类型无效。'); integer(point.x, 0, map.w - 1, '地点横坐标'); integer(point.y, 0, map.h - 1, '地点纵坐标');
       assert(TILE_TYPES[map.tiles[point.y][point.x]].walkable && typeof point.searched === 'boolean' && typeof point.locked === 'boolean' && typeof point.discovered === 'boolean' && typeof point.encounterDone === 'boolean', '探索地点状态无效。');
       integer(point.unlockDepth, 0, map.h, '解锁深度');
-      if (point.loot) { integer(point.loot.money, 0, 1000000, '地点资金'); checkMaterials(point.loot.materials); checkBag(point.loot.items, false); }
+      if (point.loot) {
+        integer(point.loot.money, 0, 1000000, '地点资金'); checkMaterials(point.loot.materials); checkBag(point.loot.items, false);
+        if (point.loot.relic !== undefined) assert(own(RELICS, point.loot.relic), '地点护符无效。');
+        if (point.loot.treasure !== undefined) assert(typeof point.loot.treasure === 'string', '地点秘宝无效。');
+      }
     }
     assert(expedition.points.filter(p => p.type === 'exit').length === 3, '接应点记录缺失。');
     assert(Array.isArray(expedition.explored) && new Set(expedition.explored).size === expedition.explored.length, '探索记录无效。'); expedition.explored.forEach(n => integer(n, 0, map.w * map.h - 1, '已探索地块'));
@@ -441,7 +619,7 @@
       uniqueMons(b.enemies, '敌方伙伴'); assert(b.enemies.length >= 1 && b.enemies.length <= 6, '敌方队伍数量无效。');
       integer(b.pi, 0, expedition.party.length - 1, '上场伙伴'); integer(b.ei, 0, b.enemies.length - 1, '上场对手'); integer(b.turn, 0, 100000, '战斗回合');
       assert(Array.isArray(b.log) && b.log.length <= 10000, '战报无效。');
-      b.player = expedition.party; b.bag = expedition.bag; b.relics = [];
+      b.player = expedition.party; b.bag = expedition.bag; b.relics = Array.isArray(expedition.relics) ? expedition.relics.slice() : [];
       assert(b.phase === 'switch' ? b.player[b.pi].hp === 0 && b.player.some(m => m.hp > 0) : b.player[b.pi].hp > 0, '战斗换人阶段与体力不一致。');
       assert(b.enemies[b.ei].hp > 0, '当前对手已经倒下。');
     } else assert(expedition.battle === null, '非战斗阶段含有战斗记录。');
@@ -458,8 +636,9 @@
     return validateSave(bundle);
   }
   const api = Object.freeze({createProfile, chooseStarter, createExpedition, deploy: createExpedition, move, interact, search, extract,
-    combatAction, resolveCapture, returnToBase, useItem, healAtBase, buyItem, upgradeBase, validateSave, serialize, deserialize,
-    random, capacity, cargoUsed, MAP_SIZE, TILE_TYPES, UPGRADES, STARTERS, CARRY_CAPACITY});
+    combatAction, resolveCapture, returnToBase, bankRealtimeCapture, bankRealtimeReward, safeReturnToBase,
+    useItem, healAtBase, buyItem, upgradeBase, validateSave, serialize, deserialize,
+    random, capacity, cargoUsed, MAP_SIZE, TILE_TYPES, UPGRADES, STARTERS, CARRY_CAPACITY, RELICS});
   root.PokemonExtraction = api; root.Extraction = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

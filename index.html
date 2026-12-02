@@ -11,12 +11,13 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="rogue/assets/interface/app-192.png">
   <link rel="icon" type="image/png" href="rogue/assets/interface/app-192.png">
-  <link rel="stylesheet" href="rogue/style.css?v=36">
-  <link rel="stylesheet" href="rogue/extraction.css?v=36">
+  <link rel="stylesheet" href="rogue/style.css?v=46">
+  <link rel="stylesheet" href="rogue/extraction.css?v=46">
 </head>
 <body class="extraction-game">
   <div id="app"><div class="loading-state">正在走进常青营地…</div></div>
   <div id="overlays"></div>
+  <div id="dialogue-layer"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <noscript>请启用 JavaScript 后进入游戏。</noscript>
   <script>
@@ -28,13 +29,15 @@
     });
     window.addEventListener('unhandledrejection', function (event) { window.__mistboundErrors.push(String(event.reason)); });
   </script>
-  <script src="rogue/data.js?v=36"></script>
-  <script src="rogue/combat.js?v=36"></script>
-  <script src="rogue/extraction.js?v=36"></script>
-  <script src="rogue/management.js?v=36"></script>
-  <script src="rogue/audio.js?v=36"></script>
-  <script src="rogue/effects.js?v=36"></script>
-  <script src="rogue/world-hd.js?v=36"></script>
-  <script src="rogue/extraction-app.js?v=36"></script>
+  <script src="rogue/data.js?v=46"></script>
+  <script src="rogue/combat.js?v=46"></script>
+  <script src="rogue/extraction.js?v=46"></script>
+  <script src="rogue/management.js?v=46"></script>
+  <script src="rogue/story.js?v=46"></script>
+  <script src="rogue/realtime.js?v=46"></script>
+  <script src="rogue/audio.js?v=46"></script>
+  <script src="rogue/effects.js?v=46"></script>
+  <script src="rogue/world-hd.js?v=46"></script>
+  <script src="rogue/extraction-app.js?v=46"></script>
 </body>
 </html>

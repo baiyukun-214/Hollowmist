@@ -49,6 +49,7 @@ Hollowmist/
 │  ├─ combat.js             → 全局 RogueCombat：属性、招式、道具、战斗规则
 │  ├─ extraction.js         → 全局 PokemonExtraction（别名 Extraction）：搜打撤规则 + 存档校验
 │  ├─ management.js         → 全局 BaseManagement（别名 PokemonBase）：营地经营规则
+│  ├─ story.js              → 全局 MistStory：5 章主线剧情、对话与目标追踪规则
 │  ├─ audio.js              → 全局 RogueAudio：WebAudio 合成音乐与音效
 │  ├─ effects.js            → 全局 MistFX：战斗特效（只读事件、不改数据）
 │  ├─ world-hd.js           → 全局 MistWorld：营地/林地像素场景、移动、镜头、光照
@@ -56,14 +57,14 @@ Hollowmist/
 │  ├─ style.css             → 基础样式（弹窗、按钮、战斗、图鉴）
 │  ├─ extraction.css        → 专用样式（HUD、场景、面板、响应式）
 │  └─ assets/               → 离线素材，见第 10 节
-├─ tests/                   Node 内置测试，3 个文件 94 项
+├─ tests/                   Node 内置测试，4 个文件
 ├─ tools/fetch-rogue-assets.py   素材下载脚本
 └─ screenshots/             开发过程截图
 ```
 
 **加载顺序**
 
-`index.html`：`data → combat → extraction → management → audio → effects → world-hd → extraction-app`
+`index.html`：`data → combat → extraction → management → story → audio → effects → world-hd → extraction-app`
 
 依赖方向是单向的：控制器 → 场景/特效/音频 → 规则 → 数据。规则层不会反向引用界面。
 
@@ -652,14 +653,15 @@ HUD 浮在场景之上：顶栏（上场伙伴头像、地点与深度/威胁、
 ## 12. 测试
 
 ```sh
-node --test tests/rogue-combat.test.cjs tests/extraction.test.cjs tests/management.test.cjs
+node --test tests/rogue-combat.test.cjs tests/extraction.test.cjs tests/management.test.cjs tests/story.test.cjs
 ```
 
-| 文件 | 项数 | 覆盖 |
-|---|---|---|
-| `rogue-combat.test.cjs` | 39 | 伤害、状态、阶段、PP、换人、捕捉、逃跑、AI、遗物、升级进化、事件回放、种子复现、长时间对扫的不变量 |
-| `extraction.test.cjs` | 20 | 出征原子性、地图复现与可达、无效移动不消耗资源、完整「出征→搜索→撤离」、捕捉未入库、失败结算、容量、存档恢复、旧接口升级同步 |
-| `management.test.cjs` | 35 | 建造扣费、药圃离线上限与时钟回拨、驻守、制作计时与工位、训练进化、治疗折扣、行动期间禁用、账本同步 |
+| 文件 | 覆盖 |
+|---|---|
+| `rogue-combat.test.cjs` | 伤害、状态、阶段、PP、换人、捕捉、逃跑、AI、遗物、升级进化、事件回放、种子复现、长时间对扫的不变量 |
+| `extraction.test.cjs` | 出征原子性、地图复现与可达、无效移动不消耗资源、完整「出征→搜索→撤离」、捕捉未入库、失败结算、容量、遗物佩戴、存档恢复 |
+| `management.test.cjs` | 建造扣费、药圃离线上限与时钟回拨、驻守、制作计时与工位、训练进化、治疗折扣、行动期间禁用、账本同步 |
+| `story.test.cjs` | 5 章主线推进、发奖与防重复领取、立绘素材校验、旧存档补全与序列化往返 |
 
 测试只覆盖规则层；**界面、触控、布局没有自动化测试**，靠实机截图检查。浏览器里的冒烟方式见第 14 节。
 

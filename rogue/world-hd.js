@@ -22,7 +22,10 @@
     var alive = true, ready = false, halted = false, frame = 0, timer = 0, lastFrame = 0, start = performance.now();
     var position = copy(opts.position || { x: 12, y: mode === 'field' ? 33 : 18 }), actor = pixel(position), facing = 0;
     var points = opts.points || [], party = [], followers = [], queue = [], target = null, motion = null;
+    var explored = mode === 'field' && Array.isArray(opts.explored) ? new Set(opts.explored) : null;
+    var threat = Number(opts.threat) || 0;
     var distance = 0, gait = 0, trail = [{ x: actor.x, y: actor.y + 72, d: -72 }, { x: actor.x, y: actor.y, d: 0 }], held = null, lastHorizontal = -1;
+    var analog = null, analogMoving = false, analogClock = 0, realtime = opts.realtime || null, rtClock = start;
     var scale = 3, ratio = 1, unit = 3, width = 1, height = 1, camera = { x: 0, y: 0, vx: 0, vy: 0, ready: false }, view = { x: 0, y: 0 }, drawTime = start;
     var bindings = [], watched = new Set(), stamp = '', groundStamp = '', tap = null, forest = [], canopy = [], leaves = [], silhouettes = new Map();
     var root = el('div', 'x-scene x-scene--' + mode, host), viewport = el('div', 'x-map-viewport', root);
@@ -222,7 +225,15 @@
       if (found === null) return null;
       var result = []; while (found !== startKey) { result.push({ x: found % map.w, y: Math.floor(found / map.w) }); found = previous.get(found); } return result.reverse();
     }
-    function stopPath() { queue = []; target = null; tap = null; held = null; }
+    function stopPath() { queue = []; target = null; tap = null; held = null; analog = null; analogMoving = false; }
+    function tileOf(px, py) { return { x: Math.floor(px / TILE), y: Math.floor((py - 8) / TILE) }; }
+    function canStand(px, py) {
+      var r = 4, cy = py - 8;
+      return walkable(Math.floor((px - r) / TILE), Math.floor((cy - r) / TILE)) &&
+        walkable(Math.floor((px + r) / TILE), Math.floor((cy - r) / TILE)) &&
+        walkable(Math.floor((px - r) / TILE), Math.floor((cy + r) / TILE)) &&
+        walkable(Math.floor((px + r) / TILE), Math.floor((cy + r) / TILE));
+    }
     function walkTo(x, y) {
       if (!alive || halted || !Number.isInteger(x) || !Number.isInteger(y)) return false;
       var point = points.find(function (p) { return p.x === x && p.y === y && visible(p); });
@@ -267,6 +278,8 @@
       var before = copy(position), result = typeof opts.onStep === 'function' ? opts.onStep(dx, dy) : null;
       if (!alive) return false;
       if (result && result.points) { points = result.points; syncPoints(); }
+      if (result && Array.isArray(result.explored)) explored = new Set(result.explored);
+      if (result && typeof result.threat === 'number') threat = result.threat;
       if (result && result.phase && result.phase !== 'base' && result.phase !== 'field') { halted = true; stopPath(); }
       if (!result || result.blocked || !result.position || result.position.x === before.x && result.position.y === before.y) {
         // A held direction keeps trying at a walking cadence, so the player moves on as soon as the way opens.
@@ -291,13 +304,69 @@
     }
     function setDirection(dx, dy) {
       if (!alive || halted || !Number.isInteger(dx) || !Number.isInteger(dy)) return false;
+      analog = null; analogMoving = false;
       if (dx === 0 && dy === 0) { held = null; return true; }
       if (Math.abs(dx) + Math.abs(dy) !== 1) return false;
       queue = []; target = null; tap = null; held = { x: dx, y: dy, retry: 0 }; advance(); return true;
     }
+    function setAnalog(vx, vy) {
+      if (!alive || halted) return false;
+      var mag = Math.hypot(vx || 0, vy || 0);
+      if (mag < .01) {
+        analog = null; analogMoving = false;
+        if (!motion) root.classList.remove('is-walking');
+        return true;
+      }
+      if (mag > 1) { vx /= mag; vy /= mag; mag = 1; }
+      queue = []; target = null; tap = null; held = null;
+      if (motion) { pose(performance.now()); distance = gait; clearTimeout(timer); timer = 0; motion = null; }
+      if (!analog) analogClock = performance.now();
+      analog = { x: vx, y: vy, mag: mag };
+      return true;
+    }
+    function stepAnalog(now) {
+      if (!alive || halted || motion || !analog) return;
+      var dt = clamp((now - analogClock) / 1000, 0, .05); analogClock = now;
+      if (dt <= 0) return;
+      var speed = reduced ? 160 : 88, stepX = analog.x * speed * dt, stepY = analog.y * speed * dt;
+      if (Math.abs(analog.x) > Math.abs(analog.y)) { facing = 2; lastHorizontal = analog.x > 0 ? 1 : -1; }
+      else { facing = analog.y > 0 ? 0 : 1; }
+      var nx = actor.x, ny = actor.y;
+      if (stepX && canStand(nx + stepX, ny)) nx += stepX;
+      if (stepY && canStand(nx, ny + stepY)) ny += stepY;
+      var moved = Math.hypot(nx - actor.x, ny - actor.y);
+      if (moved <= .001) { analogMoving = false; root.classList.remove('is-walking'); return; }
+      var nextTile = tileOf(nx, ny), guard = 0;
+      while ((position.x !== nextTile.x || position.y !== nextTile.y) && guard++ < 4) {
+        var sdx = nextTile.x > position.x ? 1 : nextTile.x < position.x ? -1 : 0;
+        var sdy = nextTile.y > position.y ? 1 : nextTile.y < position.y ? -1 : 0;
+        var dx = 0, dy = 0;
+        if (sdx && walkable(position.x + sdx, position.y)) dx = sdx;
+        else if (sdy && walkable(position.x, position.y + sdy)) dy = sdy;
+        else break;
+        var before = copy(position), result = typeof opts.onStep === 'function' ? opts.onStep(dx, dy) : null;
+        if (!alive) return;
+        if (result && result.points) { points = result.points; syncPoints(); }
+        if (result && Array.isArray(result.explored)) explored = new Set(result.explored);
+        if (result && typeof result.threat === 'number') threat = result.threat;
+        if (!result || result.blocked || !result.position || (result.position.x === before.x && result.position.y === before.y)) {
+          analogMoving = false; root.classList.remove('is-walking'); return;
+        }
+        position = copy(result.position);
+        if (result.phase && result.phase !== 'base' && result.phase !== 'field') {
+          actor.x = nx; actor.y = ny; halted = true; stopPath(); root.classList.remove('is-walking'); return;
+        }
+      }
+      actor.x = nx; actor.y = ny; gait += moved; distance = gait;
+      var last = trail[trail.length - 1];
+      if (gait - last.d >= .5) trail.push({ x: actor.x, y: actor.y, d: gait });
+      while (trail.length > 3 && trail[1].d < gait - 100) trail.shift();
+      followers.forEach(function (f, i) { var p = sampleTrail(gait - (i + 1) * 22); f.x = p.x; f.y = p.y; });
+      analogMoving = true; root.classList.add('is-walking');
+    }
     function resize() {
       if (!alive) return; var rect = viewport.getBoundingClientRect();
-      scale = Math.max(Math.ceil(rect.width / (W + PAD * 2)), mode === 'base' && rect.width < 800 ? 2 : rect.width >= 1800 ? 4 : 3);
+      scale = Math.max(Math.ceil(rect.width / (W + PAD * 2)), rect.width < 1100 ? 2 : rect.width >= 1800 ? 4 : 3);
       // Soft light renders at device resolution while every map pixel stays a whole number of device pixels.
       ratio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(2400000 / Math.max(1, rect.width * rect.height)));
       unit = Math.max(scale, Math.floor(scale * ratio + 1e-6)); ratio = unit / scale;
@@ -383,10 +452,14 @@
       if (tap) { c.strokeStyle = '#fcf0ae'; c.lineWidth = 1; c.beginPath(); c.ellipse(tap.x, tap.y - 3, 6 + Math.sin(time * 6) * .6, 3, 0, 0, Math.PI * 2); c.stroke(); }
       var things = points.filter(visible).map(function (p) { return { y: pixel(p).y, draw: function () { pointVisual(p, time); } }; });
       forest.forEach(function (tree) { if (tree.x > view.x - 40 && tree.x < view.x + width + 40) things.push({ y: tree.y, draw: function () { sprite(c, tree.img, tree.x - 16, tree.y - tree.h, 32, tree.h); } }); });
-      followers.forEach(function (f, i) { things.push({ y: f.y, draw: function () { shadow(c, f.x, f.y, 6); sprite(c, f.img, f.x - 14, f.y - 24 + (reduced ? 0 : Math.sin((motion ? gait * .3 : time * 2) + i) * .45), 28, 28); } }); });
+      var walking = !!(motion || analogMoving);
+      followers.forEach(function (f, i) { things.push({ y: f.y, draw: function () { shadow(c, f.x, f.y, 5); sprite(c, f.img, f.x - 12, f.y - 21 + (reduced ? 0 : Math.sin((walking ? gait * .3 : time * 2) + i) * .4), 24, 24); } }); });
       npcRoutes.forEach(function (route, i) { var segment = Math.max(0, time * .55 + i), index = Math.floor(segment) % route.length, a = pixel(route[index]), b = pixel(route[(index + 1) % route.length]), t = segment % 1, x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t; things.push({ y: y, draw: function () { actorFrame(camper, x, y, b.y > a.y ? 0 : b.y < a.y ? 1 : 2, reduced ? 0 : 1 + Math.floor(time * 5) % 2, b.x > a.x); } }); });
-      things.push({ y: actor.y, draw: function () { actorFrame(trainer, actor.x, actor.y, facing, motion ? 1 + Math.floor(gait / 12) % 2 : 0, facing === 2 && lastHorizontal > 0); } });
+      things.push({ y: actor.y, draw: function () { actorFrame(trainer, actor.x, actor.y, facing, walking ? 1 + Math.floor(gait / 12) % 2 : 0, facing === 2 && lastHorizontal > 0); } });
       things.sort(function (a, b) { return a.y - b.y; }).forEach(function (thing) { if (thing.y > view.y - 50 && thing.y < view.y + height + 75) thing.draw(); });
+      if (mode === 'field' && realtime && typeof realtime.draw === 'function') {
+        realtime.draw(c, time, function (id) { var im = image('assets/pokemon/front/' + id + '.png'); watch(im); return im; }, reduced);
+      }
       if (!reduced) {
         // Drifting leaves and pollen keep the air moving.
         leaves.forEach(function (leaf, i) {
@@ -397,7 +470,7 @@
           c.save(); c.translate(lx, ly); c.rotate(Math.sin(time * 1.1 + i) * .9 + i); c.fillStyle = i % 3 ? '#b9dc6a' : '#e6e08a'; c.fillRect(-1.5, -.7, 3, 1.4); c.restore();
         });
       }
-      for (var k = 0; k < 30; k++) { var mx = view.x + (noise(k, 99) * width + Math.sin(time * .25 + k) * 8 + width) % width, my = view.y + (noise(k, 88) * height + time * (k % 3 + 1)) % height; c.fillStyle = k % 3 ? '#fff1b875' : '#e6dc93ad'; c.fillRect(mx, my, k % 3 ? .7 : 2, .6); }
+      for (var k = 0; k < 14; k++) { var mx = view.x + (noise(k, 99) * width + Math.sin(time * .25 + k) * 8 + width) % width, my = view.y + (noise(k, 88) * height + time * (k % 3 + 1)) % height; c.fillStyle = k % 3 ? '#fff1b875' : '#e6dc93ad'; c.fillRect(mx, my, k % 3 ? .7 : 2, .6); }
       if (!reduced && foregroundTrees.length) {
         // Where the forest continues below the view, its near canopy slips out of focus along the bottom edge.
         var below = view.y + height + 8, dense = 0;
@@ -405,13 +478,41 @@
         if (dense >= 4) { c.save(); c.globalAlpha = .5; c.imageSmoothingEnabled = true; for (var ox = -40 - ((view.x * .3) % 80 + 80) % 80; ox < width + 40; ox += 80) c.drawImage(foregroundTrees[0], view.x + ox, view.y + height - 36, 80, 112); c.restore(); c.imageSmoothingEnabled = false; }
       }
       var haze = c.createLinearGradient(0, view.y, 0, view.y + height * .5); haze.addColorStop(0, '#c9e7de26'); haze.addColorStop(1, '#c9e7de00'); c.fillStyle = haze; c.fillRect(view.x, view.y, width, height * .5);
-      if (mode === 'field') { var fog = c.createRadialGradient(actor.x, actor.y - 15, 85, actor.x, actor.y - 15, Math.max(200, width * .7)); fog.addColorStop(0, '#142e2600'); fog.addColorStop(1, '#142e2640'); c.fillStyle = fog; c.fillRect(view.x, view.y, width, height); }
+      if (mode === 'field' && explored) {
+        var minY = Math.max(0, Math.floor(view.y / 16) - 1), maxY = Math.min(map.h - 1, Math.floor((view.y + height) / 16) + 1);
+        var minX = Math.max(0, Math.floor(view.x / 16) - 1), maxX = Math.min(map.w - 1, Math.floor((view.x + width) / 16) + 1);
+        c.save();
+        for (var fy = minY; fy <= maxY; fy++) for (var fx = minX; fx <= maxX; fx++) {
+          if (explored.has(fy * map.w + fx)) continue;
+          var near = (fx > 0 && explored.has(fy * map.w + fx - 1)) || (fx + 1 < map.w && explored.has(fy * map.w + fx + 1)) || (fy > 0 && explored.has((fy - 1) * map.w + fx)) || (fy + 1 < map.h && explored.has((fy + 1) * map.w + fx));
+          var cx = fx * 16 + 8, cy = fy * 16 + 8, mr = near ? 13 : 16;
+          var mist = c.createRadialGradient(cx, cy, 2, cx, cy, mr);
+          mist.addColorStop(0, near ? 'rgba(20, 48, 38, .28)' : 'rgba(16, 40, 32, .46)');
+          mist.addColorStop(1, 'rgba(16, 40, 32, 0)');
+          c.fillStyle = mist;
+          c.beginPath(); c.arc(cx, cy, mr, 0, Math.PI * 2); c.fill();
+        }
+        c.restore();
+      }
+      if (mode === 'field') {
+        var pulse = threat >= 70 ? (.34 + (reduced ? 0 : Math.sin(time * 3.5) * .08)) : threat >= 35 ? .28 : .25;
+        var edgeColor = threat >= 70 ? 'rgba(154, 48, 36, ' + pulse.toFixed(2) + ')' : 'rgba(20, 46, 38, ' + pulse.toFixed(2) + ')';
+        var fog = c.createRadialGradient(actor.x, actor.y - 15, 85, actor.x, actor.y - 15, Math.max(200, width * .7));
+        fog.addColorStop(0, '#142e2600'); fog.addColorStop(1, edgeColor); c.fillStyle = fog; c.fillRect(view.x, view.y, width, height);
+      }
     }
     // Motion renders on every animation frame, so 120 Hz screens get 120 Hz movement instead of a held 60 Hz pose.
     function tick(now) {
-      if (!alive) return; frame = requestAnimationFrame(tick); if (document.hidden || now - lastFrame < (reduced && !motion ? 180 : 7)) return; lastFrame = now;
-      if (motion) { if (now - motion.start >= motion.duration) finishStep(); else draw(now); return; }
-      if (held && held.retry && now >= held.retry) { held.retry = 0; advance(now); }
+      if (!alive) return; frame = requestAnimationFrame(tick); if (document.hidden || now - lastFrame < (reduced && !motion && !analogMoving && !realtime ? 180 : 7)) return; lastFrame = now;
+      if (motion) { if (now - motion.start >= motion.duration) finishStep(); }
+      else {
+        if (analog && !halted) stepAnalog(now);
+        if (held && held.retry && now >= held.retry) { held.retry = 0; advance(now); }
+      }
+      if (mode === 'field' && realtime && !halted && typeof realtime.tick === 'function') {
+        var rdt = clamp((now - rtClock) / 1000, 0, .05); rtClock = now;
+        realtime.tick(rdt, actor, followers, walkable);
+      } else rtClock = now;
       draw(now);
     }
     function groundTap(event) { if (!alive || event.target.closest('button')) return; var rect = viewport.getBoundingClientRect(); walkTo(Math.floor(((event.clientX - rect.left) / scale + view.x) / 16), Math.floor(((event.clientY - rect.top) / scale + view.y) / 16)); }
@@ -420,10 +521,13 @@
     if (observer) observer.observe(viewport); else window.addEventListener('resize', resize);
     var instance = {
       destroy: function () { if (!alive) return; alive = false; halted = true; stopPath(); motion = null; clearTimeout(timer); cancelAnimationFrame(frame); if (observer) observer.disconnect(); else window.removeEventListener('resize', resize); watched.forEach(function (img) { img.removeEventListener('load', assetsChanged); img.removeEventListener('error', assetsChanged); }); viewport.removeEventListener('click', groundTap); root.remove(); if (live === instance) live = null; },
-      refresh: function (next) { if (!alive || !next) return; if (next.position && (next.position.x !== position.x || next.position.y !== position.y)) { stopPath(); clearTimeout(timer); motion = null; position = copy(next.position); actor = pixel(position); distance = gait = 0; trail = [{ x: actor.x, y: actor.y + 72, d: -72 }, { x: actor.x, y: actor.y, d: 0 }]; camera.ready = false; } if (next.points) { points = next.points; syncPoints(); } if (next.party) updateParty(next.party); draw(performance.now()); },
+      refresh: function (next) { if (!alive || !next) return; if (next.position && (next.position.x !== position.x || next.position.y !== position.y)) { stopPath(); clearTimeout(timer); motion = null; position = copy(next.position); actor = pixel(position); distance = gait = 0; trail = [{ x: actor.x, y: actor.y + 72, d: -72 }, { x: actor.x, y: actor.y, d: 0 }]; camera.ready = false; } if (next.points) { points = next.points; syncPoints(); } if (Array.isArray(next.explored)) explored = new Set(next.explored); if (typeof next.threat === 'number') threat = next.threat; if (next.party) updateParty(next.party); draw(performance.now()); },
       focus: function () { if (alive) { viewport.focus({ preventScroll: true }); camera.ready = false; draw(performance.now()); } },
-      step: step, setDirection: setDirection, walkTo: walkTo, goToPoint: approach, get ready() { return alive && ready; },
-      get motionState() { return { moving: !!motion, position: copy(position), actor: copy(actor), distance: gait, facing: facing, camera: copy(view), queueLength: queue.length }; }
+      step: step, setDirection: setDirection, setAnalog: setAnalog, walkTo: walkTo, goToPoint: approach,
+      setRealtime: function (rt) { realtime = rt || null; rtClock = performance.now(); },
+      getActor: function () { return { actor: copy(actor), followers: followers.map(function (f) { return { x: f.x, y: f.y }; }) }; },
+      get ready() { return alive && ready; },
+      get motionState() { return { moving: !!(motion || analogMoving), position: copy(position), actor: copy(actor), distance: gait, facing: facing, camera: copy(view), queueLength: queue.length }; }
     };
     [atlas, house, plant, trainer, camper, rocket, bag, ball].concat(trees, Object.values(itemImages)).forEach(watch);
     makeLighting(); updateParty(opts.party); syncPoints(); resize(); rebuildGround(); draw(performance.now()); frame = requestAnimationFrame(tick); live = instance; return instance;

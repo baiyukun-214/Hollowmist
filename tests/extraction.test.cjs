@@ -279,3 +279,61 @@ test('invalid saves reject duplicate UIDs, missing stages, inventory debt and br
   assert.throws(() => E.deserialize('{"__proto__":{}}'), Error);
   assert.throws(() => E.deserialize(json({profile: s.profile, expedition: null})), Error);
 });
+
+test('relics equip up to 2, apply in battle including lucky-egg bonus, bank on extraction and are lost on failure', () => {
+  const p = profile(4);
+  p.relics = ['charcoal', 'lucky-egg', 'leftovers'];
+  rejected(p, () => E.deploy(p, {seed: 'too-many', bag: {}, relics: ['charcoal', 'lucky-egg', 'leftovers']}));
+  rejected(p, () => E.deploy(p, {seed: 'unowned', bag: {}, relics: ['magnet']}));
+  const e = E.deploy(p, {seed: 'relic-run', bag: {potion: 1}, relics: ['charcoal', 'lucky-egg']});
+  assert.deepEqual(p.relics, ['leftovers']);
+  assert.deepEqual(e.relics, ['charcoal', 'lucky-egg']);
+  const b = battleFixture({profile: p, expedition: e});
+  assert.deepEqual(b.relics, ['charcoal', 'lucky-egg']);
+  const restored = E.deserialize(E.serialize({profile: p, expedition: e}));
+  assert.deepEqual(restored.expedition.battle.relics, ['charcoal', 'lucky-egg']);
+  const beforeLv = e.party[0].level;
+  b.enemies[0].hp = 1;
+  E.combatAction(p, e, {type: 'move', index: 0});
+  assert.equal(e.party[0].level, beforeLv + 2);
+  e.pendingLoot.relics.push('scope-lens');
+  e.position = {x: 12, y: 34};
+  E.extract(p, e, {holdMs: 3000});
+  assert.deepEqual(p.relics.sort(), ['charcoal', 'leftovers', 'lucky-egg', 'scope-lens']);
+
+  const e2 = E.deploy(p, {seed: 'relic-loss', bag: {}, relics: ['charcoal']});
+  assert.equal(p.relics.includes('charcoal'), false);
+  E.returnToBase(p, e2);
+  assert.equal(p.relics.includes('charcoal'), false);
+});
+
+test('legacy saves without relic or story fields deserialize cleanly', () => {
+  const s = state();
+  const legacy = JSON.parse(json(s));
+  delete legacy.profile.relics;
+  delete legacy.profile.story;
+  delete legacy.expedition.relics;
+  delete legacy.expedition.pendingLoot.relics;
+  const loaded = E.deserialize(json(legacy));
+  assert.equal(loaded.profile.starterChosen, true);
+  assert.equal(loaded.expedition.phase, 'field');
+});
+
+test('story counters track elite victories and max depth reached across settlement', () => {
+  const s = state({seed: 'story-counters'});
+  const elite = s.expedition.points.find(p => p.type === 'elite');
+  s.expedition.position = {x: elite.x, y: elite.y};
+  s.expedition.maxDepth = 22;
+  E.search(s.profile, s.expedition, elite.id);
+  assert.equal(s.expedition.phase, 'battle');
+  for (const enemy of s.expedition.battle.enemies) enemy.hp = 1;
+  // Knock out each enemy in the elite team
+  while (s.expedition.phase === 'battle') {
+    s.expedition.battle.enemies[s.expedition.battle.ei].hp = 1;
+    E.combatAction(s.profile, s.expedition, {type: 'move', index: 0});
+  }
+  assert.equal(s.profile.story.elitesDefeated, 1);
+  s.expedition.position = {x: 12, y: 34};
+  E.extract(s.profile, s.expedition, {holdMs: 3000});
+  assert.equal(s.profile.story.maxDepthReached, 22);
+});
